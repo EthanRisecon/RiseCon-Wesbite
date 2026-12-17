@@ -175,7 +175,10 @@
                 <textarea class="input" id="details" rows="4" style="{{ textareaStyle }}" style-focus="{{ inputFocusStyle }}" value="{{ form.details }}" onChange="{{ setDetails }}"></textarea>
               </div>
               <div style="{{ spanStyle }}">
-                <button type="submit" style="{{ submitBtnStyle }}" style-hover="{{ primaryBtnHoverStyle }}" style-active="{{ btnActiveStyle }}" style-focus="{{ btnFocusStyle }}">Request My Free Estimate</button>
+                <button type="submit" style="{{ submitBtnStyle }}" style-hover="{{ primaryBtnHoverStyle }}" style-active="{{ btnActiveStyle }}" style-focus="{{ btnFocusStyle }}">{{ submitLabel }}</button>
+                <sc-if value="{{ formError }}" hint-placeholder-val="{{ false }}">
+                  <p role="alert" style="{{ formErrorStyle }}">Sorry, your request didn’t go through. Please call <a href="tel:19163787878" style="{{ formErrorLinkStyle }}">(916) 378-7878</a> or email <a href="mailto:sales@risecon.com" style="{{ formErrorLinkStyle }}">sales@risecon.com</a> and we’ll take it from there.</p>
+                </sc-if>
                 <p style="{{ privacyNoteStyle }}">Your information will only be used to contact you about your project.</p>
               </div>
             </div>
@@ -232,7 +235,7 @@
 <script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1440, &quot;height&quot;: 1000}}">
 class Component extends DCLogic {
   state = {
-    scrolled: false, menuOpen: false, reducedMotion: false, isNarrow: false, isTablet: false, formSubmitted: false,
+    scrolled: false, menuOpen: false, reducedMotion: false, isNarrow: false, isTablet: false, formSubmitted: false, formSending: false, formError: false,
     logoHover: false, burgerHover: false, navCtaHover: false, hoveredNav: null,
     form: { fullName: '', email: '', phone: '', address: '', projectType: '', budget: '', timeline: '', details: '' }
   };
@@ -260,31 +263,29 @@ class Component extends DCLogic {
 
   handleFormSubmit = (e) => {
     e.preventDefault();
-    // Swap FORM_ENDPOINT for a Formspree/Web3Forms URL to receive submissions
-    // silently; until then the mail client opens pre-addressed to LEAD_INBOX.
-    const inbox = 'sales@risecon.com';
-    const endpoint = 'https://formsubmit.co/ajax/sales@risecon.com';
+    if (this.state.formSending) return;
     const f = this.state.form;
-    const rows = [
-      ['Name', f.fullName], ['Email', f.email], ['Phone', f.phone], ['Address', f.address],
-      ['Project type', f.projectType], ['Budget', f.budget], ['Timeline', f.timeline], ['Details', f.details]
-    ].filter(([, v]) => v && String(v).trim());
-    if (endpoint) {
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          Name: f.fullName, Email: f.email, Phone: f.phone, Address: f.address,
-          'Project type': f.projectType, Budget: f.budget, Timeline: f.timeline, Details: f.details,
-          _subject: `Free estimate request — ${f.fullName || 'website'}`,
-          _template: 'table', _captcha: 'false'
-        })
-      }).catch(() => {});
-    } else {
-      const body = rows.map(([k, v]) => `${k}: ${v}`).join('\n');
-      window.location.href = `mailto:${inbox}?subject=${encodeURIComponent(`Free estimate request — ${f.fullName || 'website'}`)}&body=${encodeURIComponent(body)}`;
-    }
-    this.setState({ formSubmitted: true });
+    this.setState({ formSending: true, formError: false });
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 20000);
+    fetch('https://api.web3forms.com/submit', {
+      method: 'POST',
+      signal: ctl ? ctl.signal : undefined,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        access_key: 'd5e5e981-5263-4b58-909b-c98bcd01b5a8',
+        subject: `Free estimate request — ${f.fullName || 'website'}`,
+        from_name: 'RiseCon Website',
+        replyto: f.email,
+        Name: f.fullName, Email: f.email, Phone: f.phone, Address: f.address,
+        'Project type': f.projectType, Budget: f.budget, Timeline: f.timeline, Details: f.details
+      })
+    })
+      .then((res) => res.json().catch(() => ({})).then((data) => {
+        if (!res.ok || !data.success) throw new Error('send failed');
+      }))
+      .then(() => { clearTimeout(timer); this.setState({ formSending: false, formSubmitted: true }); })
+      .catch(() => { clearTimeout(timer); this.setState({ formSending: false, formError: true }); });
   };
 
   onLogoEnter = () => this.setState({ logoHover: true });
@@ -478,6 +479,10 @@ class Component extends DCLogic {
       form: this.state.form,
       formSubmitted: this.state.formSubmitted,
       formNotSubmitted: !this.state.formSubmitted,
+      formError: this.state.formError,
+      submitLabel: this.state.formSending ? 'Sending…' : 'Request My Free Estimate',
+      formErrorStyle: { color: '#F4B4AE', fontSize: '14px', lineHeight: 1.6, margin: '12px 0 0' },
+      formErrorLinkStyle: { color: '#FFFFFF', textDecoration: 'underline' },
       setFullName: (e) => this.setField('fullName', e),
       setEmail: (e) => this.setField('email', e),
       setPhone: (e) => this.setField('phone', e),
